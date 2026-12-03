@@ -8,10 +8,11 @@ network. [bitaxe-emu-rs](https://github.com/bitaxeorg/bitaxe-emu-rs) builds the 
 
 ## Building
 
-rax is not on crates.io yet, so this crate takes it from git: the `feat/xtensa-esp32s3` branch of
-[Georges760/rax](https://github.com/Georges760/rax). Cargo checks out the whole repository, its
-research documents included: about 3.5 GB in `~/.cargo/git`. It reads only `Cargo.toml`,
-`Cargo.lock`, `LICENSE`, `LICENSES`, `THIRD_PARTY_NOTICES.md`, `src`, `capi` and
+rax is not on crates.io yet, so this crate takes it from git: a commit of the `feat/xtensa-esp32s3`
+branch of [Georges760/rax](https://github.com/Georges760/rax), named by its `rev` in `Cargo.toml`,
+so that a crate taking this one builds the rax it was tested with. Cargo checks out the whole
+repository, its research documents included: about 3.5 GB in `~/.cargo/git`. It reads only
+`Cargo.toml`, `Cargo.lock`, `LICENSE`, `LICENSES`, `THIRD_PARTY_NOTICES.md`, `src`, `capi` and
 `vendor/vm-memory`, so a package can build from a sparse checkout of those instead, as a path
 dependency (bitaxe-emu-rs's Nix package does).
 
