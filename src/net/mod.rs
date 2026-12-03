@@ -31,9 +31,12 @@ pub trait Air: Send {
 pub mod ap;
 pub mod client;
 pub mod ieee80211;
-pub mod nat;
-pub mod tcp;
 pub mod wpa;
+
+pub use emu_net::{nat, tcp};
+
+// the router counts the chip's time
+const _: () = assert!(crate::machine::TICK_HZ == emu_net::TICK_HZ);
 
 use ieee80211::Mac;
 

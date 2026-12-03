@@ -273,6 +273,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "emu-net"
+version = "0.1.0"
+source = "git+https://github.com/GPTechinno/emu-net?branch=main#e50f2810f7edffddeef0fc2f11b4068a1e3954e9"
+dependencies = [
+ "smoltcp",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -284,6 +292,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "clap",
+ "emu-net",
  "goblin",
  "hmac",
  "pbkdf2",

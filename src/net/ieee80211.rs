@@ -1,8 +1,8 @@
 //! 802.11 frames: the fields an access point and a station need.
 
-pub type Mac = [u8; 6];
+pub use emu_net::ethernet::{BROADCAST, Mac, ethernet, fmt_mac, parse_ethernet};
 
-pub const BROADCAST: Mac = [0xff; 6];
+use emu_net::ethernet::mac;
 
 /// Frame types (frame control bits 3:2).
 pub const TYPE_MGMT: u8 = 0;
@@ -53,10 +53,6 @@ pub struct Frame<'a> {
     pub addr4: Option<Mac>,
     pub seq: u16,
     pub body: &'a [u8],
-}
-
-fn mac(b: &[u8]) -> Mac {
-    b[..6].try_into().unwrap()
 }
 
 impl<'a> Frame<'a> {
@@ -187,36 +183,6 @@ pub fn llc(body: &[u8]) -> Option<(u16, &[u8])> {
         return None;
     }
     Some((u16::from_be_bytes([body[6], body[7]]), &body[8..]))
-}
-
-/// An Ethernet II frame.
-pub fn ethernet(dst: Mac, src: Mac, ethertype: u16, payload: &[u8]) -> Vec<u8> {
-    let mut f = Vec::with_capacity(14 + payload.len());
-    f.extend_from_slice(&dst);
-    f.extend_from_slice(&src);
-    f.extend_from_slice(&ethertype.to_be_bytes());
-    f.extend_from_slice(payload);
-    f
-}
-
-/// Destination, source, EtherType and payload of an Ethernet II frame.
-pub fn parse_ethernet(f: &[u8]) -> Option<(Mac, Mac, u16, &[u8])> {
-    if f.len() < 14 {
-        return None;
-    }
-    Some((
-        mac(f),
-        mac(&f[6..]),
-        u16::from_be_bytes([f[12], f[13]]),
-        &f[14..],
-    ))
-}
-
-pub fn fmt_mac(m: &Mac) -> String {
-    m.iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<Vec<_>>()
-        .join(":")
 }
 
 #[cfg(test)]

@@ -36,3 +36,5 @@ hmac = "0.12"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha1 = "0.10"
 smoltcp = { version = "0.14", default-features = false, features = ["std", "medium-ethernet", "proto-ipv4", "socket-tcp", "socket-dhcpv4"] }
+# the router behind the access point, and what the client shares with it
+emu-net = { git = "https://github.com/GPTechinno/emu-net", branch = "main" }
