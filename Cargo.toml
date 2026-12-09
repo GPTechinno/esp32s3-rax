@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "ESP32-S3 SoC emulator: rax's Xtensa LX7 core with the memory map, the boot from the internal ROM, the peripherals and a Wi-Fi network"
 repository = "https://github.com/GPTechinno/esp32s3-rax"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 authors = ["Georges Palauqui <g.palauqui@gptechinno.com>"]
 readme = "README.md"
 keywords = ["esp32s3", "esp32", "emulator", "xtensa", "wifi"]
@@ -15,8 +15,7 @@ include = [
     "/Cargo.toml",
     "/Cargo.lock",
     "/README.md",
-    "/LICENSE-MIT",
-    "/LICENSE-APACHE",
+    "/LICENSE",
 ]
 
 [[bin]]

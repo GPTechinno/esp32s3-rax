@@ -76,4 +76,4 @@ The register behaviour of Espressif QEMU's ESP32-S3 device models is written up 
 
 ## Licence
 
-MIT or Apache-2.0, at your option.
+MIT (`LICENSE`), as rax.
