@@ -69,6 +69,7 @@ pub mod source {
     pub const DMA_IN_CH0: usize = 66;
     /// GDMA OUT channels 0..4.
     pub const DMA_OUT_CH0: usize = 71;
+    pub const SHA: usize = 78;
     pub const FROM_CPU_INTR0: usize = 79;
     pub const USB_SERIAL_JTAG: usize = 96;
 }
@@ -271,6 +272,7 @@ impl Peripherals {
         let sw = self.system.from_cpu();
         l[source::FROM_CPU_INTR0..source::FROM_CPU_INTR0 + 4].copy_from_slice(&sw);
         l[source::USB_SERIAL_JTAG] = self.usb_serial_jtag.irq();
+        l[source::SHA] = self.sha.irq();
         l
     }
 
@@ -317,6 +319,23 @@ impl Peripherals {
         if changed {
             self.irq_dirty = true;
         }
+    }
+
+    /// Runs the SHA operation DMA_START or DMA_CONTINUE asked for on `len` bytes
+    /// of the GDMA OUT channel that serves the SHA accelerator, which then ends
+    /// its transfer once it holds no more data. Returns whether the interrupt
+    /// state may have changed.
+    fn run_sha_dma(&mut self, start: bool, len: usize) -> bool {
+        let channel = self.gdma.out_channel_for(gdma::peripheral::SHA);
+        let data = match channel {
+            Some(ch) => self.gdma.take_out_data(ch, Some(len)),
+            None => Vec::new(),
+        };
+        self.sha.run_dma(start, &data);
+        if let Some(ch) = channel {
+            self.gdma.finish_out(ch);
+        }
+        true
     }
 
     /// Starts the LCD transfer LCD_START asked for, with the data of the GDMA OUT
@@ -425,8 +444,11 @@ impl Peripherals {
                 false
             }
             0x6_003b => {
-                self.sha.write(off, v);
-                false
+                let irq = self.sha.write(off, v);
+                match self.sha.take_dma_request() {
+                    Some((start, len)) => self.run_sha_dma(start, len),
+                    None => irq,
+                }
             }
             0x6_003f => self.gdma.write(off, v),
             0x6_0041 => {

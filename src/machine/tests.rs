@@ -178,16 +178,22 @@ fn put_descriptor(soc: &mut Soc, addr: u32, flags: u32, length: u32, buffer: u32
 }
 
 /// Prepares GDMA OUT channel `ch` for LCD_CAM and starts it on the chain at
+/// `first`.
+fn start_out_channel(soc: &mut Soc, ch: u32, first: u32) {
+    start_out_channel_for(soc, ch, first, PERI_LCD_CAM);
+}
+
+/// Prepares GDMA OUT channel `ch` for `peripheral` and starts it on the chain at
 /// `first`, as a driver does: reset, owner check and write-back, peripheral
 /// selection, link address, OUTLINK_START.
-fn start_out_channel(soc: &mut Soc, ch: u32, first: u32) {
+fn start_out_channel_for(soc: &mut Soc, ch: u32, first: u32, peripheral: u32) {
     let conf0 = OUT_AUTO_WRBACK | OUT_EOF_MODE;
     write(soc, gdma_out(ch, OUT_CONF1), OUT_CHECK_OWNER);
     write(soc, gdma_out(ch, OUT_INT_CLR), 0xff);
     write(soc, gdma_out(ch, OUT_CONF0), conf0 | OUT_RST);
     write(soc, gdma_out(ch, OUT_CONF0), conf0);
     write(soc, gdma_out(ch, OUT_LINK), first & 0xf_ffff);
-    write(soc, gdma_out(ch, OUT_PERI_SEL), PERI_LCD_CAM);
+    write(soc, gdma_out(ch, OUT_PERI_SEL), peripheral);
     let link = read(soc, gdma_out(ch, OUT_LINK));
     write(soc, gdma_out(ch, OUT_LINK), link | OUTLINK_START);
 }
@@ -311,6 +317,78 @@ fn esp32s3_gdma_chain_drives_lcd_transfer() {
     assert!(!soc.periph.source_levels()[source::LCD_CAM]);
     assert!(!soc.periph.source_levels()[source::DMA_OUT_CH0 + ch as usize]);
     assert_eq!(soc.periph.next_event(end), None);
+}
+
+// ---- SHA in DMA mode ----
+
+const SHA: u32 = 0x6003_b000;
+const SHA_MODE: u32 = SHA;
+const SHA_DMA_BLOCK_NUM: u32 = SHA + 0x0c;
+const SHA_DMA_START: u32 = SHA + 0x1c;
+const SHA_DMA_CONTINUE: u32 = SHA + 0x20;
+const SHA_CLEAR_IRQ: u32 = SHA + 0x24;
+const SHA_IRQ_ENA: u32 = SHA + 0x28;
+const SHA_H_MEM: u32 = SHA + 0x40;
+const SHA_MODE_SHA256: u32 = 2;
+const PERI_SHA: u32 = 7;
+
+/// `message` with SHA-256's padding: a 1 bit, zeros, its length in bits.
+fn sha256_padded(message: &[u8]) -> Vec<u8> {
+    let mut padded = message.to_vec();
+    padded.push(0x80);
+    while padded.len() % 64 != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&(message.len() as u64 * 8).to_be_bytes());
+    padded
+}
+
+#[test]
+fn esp32s3_sha_dma_hashes_the_blocks_of_its_gdma_channel() {
+    use sha2::Digest;
+
+    let mut soc = soc();
+    let ch = 1;
+    // 358 bytes: six blocks once padded, five by DMA_START and the last by
+    // DMA_CONTINUE, each from a chain of its own.
+    let message: Vec<u8> = (0..358u32).map(|i| (i * 13 % 251) as u8).collect();
+    let padded = sha256_padded(&message);
+    assert_eq!(padded.len(), 6 * 64);
+    let buf = SRAM_D_BASE + 0x2_0000;
+    let desc0 = SRAM_D_BASE + 0x1_0000;
+    let desc1 = desc0 + 0x10;
+    assert!(soc.write_bytes(buf, &padded));
+    put_descriptor(&mut soc, desc0, DW0_OWNER_DMA | DW0_SUC_EOF, 320, buf, 0);
+    put_descriptor(
+        &mut soc,
+        desc1,
+        DW0_OWNER_DMA | DW0_SUC_EOF,
+        64,
+        buf + 320,
+        0,
+    );
+
+    write(&mut soc, SHA_MODE, SHA_MODE_SHA256);
+    write(&mut soc, SHA_IRQ_ENA, 1);
+    start_out_channel_for(&mut soc, ch, desc0, PERI_SHA);
+    write(&mut soc, SHA_DMA_BLOCK_NUM, 5);
+    write(&mut soc, SHA_DMA_START, 1);
+    assert!(soc.periph.source_levels()[source::SHA], "SHA interrupt");
+    assert_eq!(
+        read(&mut soc, gdma_out(ch, OUT_INT_RAW)),
+        OUT_DONE | OUT_EOF | OUT_TOTAL_EOF,
+        "the channel's transfer ends"
+    );
+    write(&mut soc, SHA_CLEAR_IRQ, 1);
+    assert!(!soc.periph.source_levels()[source::SHA]);
+
+    start_out_channel_for(&mut soc, ch, desc1, PERI_SHA);
+    write(&mut soc, SHA_DMA_BLOCK_NUM, 1);
+    write(&mut soc, SHA_DMA_CONTINUE, 1);
+    let digest: Vec<u8> = (0..8)
+        .flat_map(|i| read(&mut soc, SHA_H_MEM + 4 * i).to_le_bytes())
+        .collect();
+    assert_eq!(digest, sha2::Sha256::digest(&message).to_vec());
 }
 
 #[test]

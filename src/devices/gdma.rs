@@ -23,6 +23,7 @@ pub const CHANNELS: usize = 5;
 /// OUT_PERI_SEL / IN_PERI_SEL values.
 pub mod peripheral {
     pub const LCD_CAM: u32 = 5;
+    pub const SHA: u32 = 7;
 }
 
 /// High bits of the descriptor addresses that OUTLINK_ADDR and INLINK_ADDR

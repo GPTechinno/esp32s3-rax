@@ -1,5 +1,10 @@
-//! SHA accelerator (0x6003_B000), register mode: SHA-1, SHA-224/256 and the
-//! SHA-384/512 family, one block per START or CONTINUE.
+//! SHA accelerator (0x6003_B000): SHA-1, SHA-224/256 and the SHA-384/512
+//! family. In register mode START and CONTINUE hash the block of M_MEM; in DMA
+//! mode DMA_START and DMA_CONTINUE hash DMA_BLOCK_NUM blocks, which the GDMA
+//! OUT channel whose OUT_PERI_SEL is the SHA accelerator brings, and raise the
+//! interrupt when IRQ_ENA is set, until CLEAR_IRQ. START and DMA_START begin
+//! from the mode's initial hash, CONTINUE and DMA_CONTINUE from H_MEM. Every
+//! operation ends within the write that starts it: BUSY reads 0.
 
 use sha2::digest::generic_array::GenericArray;
 
@@ -10,6 +15,8 @@ const DMA_BLOCK_NUM: u32 = 0x0c;
 const START: u32 = 0x10;
 const CONTINUE: u32 = 0x14;
 const BUSY: u32 = 0x18;
+const DMA_START: u32 = 0x1c;
+const DMA_CONTINUE: u32 = 0x20;
 const CLEAR_IRQ: u32 = 0x24;
 const IRQ_ENA: u32 = 0x28;
 const DATE: u32 = 0x2c;
@@ -126,6 +133,9 @@ pub struct Sha {
     t_length: u32,
     dma_block_num: u32,
     irq_ena: u32,
+    irq: bool,
+    /// A DMA operation not yet run: whether it starts a new hash.
+    dma_request: Option<bool>,
 }
 
 impl Default for Sha {
@@ -144,6 +154,8 @@ impl Sha {
             t_length: 0,
             dma_block_num: 0,
             irq_ena: 0,
+            irq: false,
+            dma_request: None,
         }
     }
 
@@ -152,6 +164,45 @@ impl Sha {
         self.m = [0; 128];
         self.dma_block_num = 0;
         self.irq_ena = 0;
+        self.irq = false;
+        self.dma_request = None;
+    }
+
+    /// Level of the interrupt line.
+    pub fn irq(&self) -> bool {
+        self.irq
+    }
+
+    /// Bytes of a block in the current mode.
+    fn block_len(&self) -> usize {
+        if self.mode <= 2 { 64 } else { 128 }
+    }
+
+    /// The DMA operation DMA_START or DMA_CONTINUE asked for, if any: whether it
+    /// starts a new hash, and the bytes it hashes.
+    pub fn take_dma_request(&mut self) -> Option<(bool, usize)> {
+        let start = self.dma_request.take()?;
+        Some((start, self.dma_block_num as usize * self.block_len()))
+    }
+
+    /// Runs a DMA operation: hashes DMA_BLOCK_NUM blocks of `data`, the bytes the
+    /// GDMA brought, from the mode's initial hash when `start`; bytes beyond
+    /// `data` read as zeros. Raises the interrupt if it is enabled.
+    pub fn run_dma(&mut self, start: bool, data: &[u8]) {
+        if start {
+            self.init();
+        }
+        let len = self.block_len();
+        for i in 0..self.dma_block_num as usize {
+            let block = data.get(i * len..).unwrap_or(&[]);
+            let n = block.len().min(len);
+            self.m = [0; 128];
+            self.m[..n].copy_from_slice(&block[..n]);
+            self.compress();
+        }
+        if self.irq_ena & 1 != 0 {
+            self.irq = true;
+        }
     }
 
     fn init(&mut self) {
@@ -231,7 +282,8 @@ impl Sha {
         }
     }
 
-    pub fn write(&mut self, off: u32, v: u32) {
+    /// Writes a register. Returns whether the interrupt line may have changed.
+    pub fn write(&mut self, off: u32, v: u32) -> bool {
         match off {
             MODE => self.mode = v & 7,
             T_STRING => self.t_string = v,
@@ -249,7 +301,12 @@ impl Sha {
                 self.compress();
             }
             CONTINUE => self.compress(),
-            CLEAR_IRQ => {}
+            DMA_START => self.dma_request = Some(true),
+            DMA_CONTINUE => self.dma_request = Some(false),
+            CLEAR_IRQ => {
+                self.irq = false;
+                return true;
+            }
             IRQ_ENA => self.irq_ena = v & 1,
             o if (H_MEM..M_MEM).contains(&o) => self.h[((o - H_MEM) / 4) as usize] = v.swap_bytes(),
             o if (M_MEM..M_MEM + 128).contains(&o) => {
@@ -258,5 +315,6 @@ impl Sha {
             }
             _ => {}
         }
+        false
     }
 }
