@@ -1,7 +1,12 @@
 //! GPIO (0x6000_4000) and IO_MUX (0x6000_9000): pin levels, output enables,
 //! pin interrupts, the strapping register, and the board side of the pins.
+//! The levels of watched pins are recorded at each change, for the board to
+//! decode buses the firmware drives through the GPIO registers.
 
 pub const PINS: usize = 49;
+
+/// Changes of watched pins kept until the board takes them.
+const MAX_CHANGES: usize = 1 << 20;
 
 const OUT: u32 = 0x04;
 const OUT_W1TS: u32 = 0x08;
@@ -48,6 +53,11 @@ pub struct Gpio {
     /// Strapping pins latched at reset (GPIO_STRAP).
     pub strap: u32,
     last_in: u64,
+    /// Pins whose level changes go to `changes`.
+    watched: u64,
+    /// The level of every pin after each change of a watched pin's level, oldest first.
+    changes: Vec<u64>,
+    last_watched: u64,
 }
 
 impl Gpio {
@@ -61,6 +71,9 @@ impl Gpio {
             drive: [None; PINS],
             strap,
             last_in: 0,
+            watched: 0,
+            changes: Vec::new(),
+            last_watched: 0,
         };
         g.reset();
         g
@@ -74,6 +87,7 @@ impl Gpio {
         self.enable = 0;
         self.status = 0;
         self.last_in = self.inputs();
+        self.record();
     }
 
     /// The level of every pin: the output where enabled, else the board, else the pull.
@@ -93,6 +107,33 @@ impl Gpio {
         levels
     }
 
+    /// Records the levels of every pin at each change of a pin of `pins` (a mask), from now on,
+    /// in place of the pins watched before.
+    pub fn watch(&mut self, pins: u64) {
+        self.watched = pins;
+        self.last_watched = self.inputs() & pins;
+        self.changes.clear();
+    }
+
+    /// The levels of every pin after each change of a watched pin since the last call, oldest
+    /// first.
+    pub fn take_changes(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.changes)
+    }
+
+    fn record(&mut self) {
+        if self.watched == 0 {
+            return;
+        }
+        let levels = self.inputs();
+        if levels & self.watched != self.last_watched {
+            self.last_watched = levels & self.watched;
+            if self.changes.len() < MAX_CHANGES {
+                self.changes.push(levels);
+            }
+        }
+    }
+
     /// The level the chip drives on `pin`, if its output is enabled.
     pub fn output(&self, pin: usize) -> Option<bool> {
         (self.enable >> pin & 1 != 0).then_some(self.out >> pin & 1 != 0)
@@ -101,6 +142,7 @@ impl Gpio {
     /// The board drives `pin` (None releases it). Returns whether an interrupt was latched.
     pub fn set_input(&mut self, pin: usize, level: Option<bool>) -> bool {
         self.drive[pin] = level;
+        self.record();
         self.latch()
     }
 
@@ -190,6 +232,7 @@ impl Gpio {
             o if (o as usize) < self.regs.len() * 4 => self.regs[(o / 4) as usize] = v,
             _ => return false,
         }
+        self.record();
         self.latch();
         true
     }
@@ -202,6 +245,30 @@ impl Gpio {
         if let Some(r) = self.iomux.get_mut((off / 4) as usize) {
             *r = v;
         }
+        self.record();
         self.latch()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn records_the_changes_of_watched_pins() {
+        let mut g = Gpio::new(0);
+        let pins = 1 << 10 | 1 << 36;
+        // Both pins start as inputs held high by their pull-ups.
+        g.watch(pins);
+        g.write(ENABLE_W1TS, 1 << 10);
+        g.write(ENABLE1_W1TS, 1 << 4);
+        // An unwatched pin.
+        g.write(OUT_W1TS, 1 << 3);
+        g.write(OUT_W1TS, 1 << 10);
+        g.write(OUT1_W1TS, 1 << 4);
+        g.write(OUT_W1TC, 1 << 10);
+        let changes: Vec<u64> = g.take_changes().iter().map(|l| l & pins).collect();
+        assert_eq!(changes, [1 << 36, 0, 1 << 10, pins, 1 << 36]);
+        assert!(g.take_changes().is_empty());
     }
 }
