@@ -34,11 +34,13 @@ included: it ships with Espressif's QEMU ([espressif/qemu](https://github.com/es
 ## Embedding
 
 A host reaches the board side through `Esp32s3::periph()`: UART bytes (`uart[n].tx_out`,
-`receive`), I2C devices (`i2c[n].attach`, the `I2cDevice` trait), GPIO levels (`gpio.set_input`,
-`gpio.output`), ADC1 inputs (`sens.set_adc1_mv(channel, mv)`) and the LCD transfers
-(`lcd_cam.out`, a queue of `LcdWrite { cmd, data }` to drain). The Wi-Fi MAC exchanges whole
-802.11 frames with `Soc::air`, an `net::Air`; `net::Network` is an access point (open, or
-WPA2-Personal) with a router behind it, a client of the chip's own access point and host ports forwarded to the chip.
+`receive`), I2C devices (`i2c[n].attach`, the `I2cDevice` trait, which is the `i2c-target`
+crate's `I2cTarget`, so the device models of driver crates, such as `emc2103`'s, attach as they
+are), GPIO levels (`gpio.set_input`, `gpio.output`), ADC1 inputs
+(`sens.set_adc1_mv(channel, mv)`) and the LCD transfers (`lcd_cam.out`, a queue of
+`LcdWrite { cmd, data }` to drain). The Wi-Fi MAC exchanges whole 802.11 frames with `Soc::air`,
+an `net::Air`; `net::Network` is an access point (open, or WPA2-Personal) with a router behind
+it, a client of the chip's own access point and host ports forwarded to the chip.
 
 ## Status (2026-11-21)
 

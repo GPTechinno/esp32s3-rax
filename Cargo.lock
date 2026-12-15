@@ -295,6 +295,7 @@ dependencies = [
  "emu-net",
  "goblin",
  "hmac",
+ "i2c-target",
  "pbkdf2",
  "rax",
  "sha1",
@@ -379,6 +380,12 @@ checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest",
 ]
+
+[[package]]
+name = "i2c-target"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b8fdc90d8a6d1e501d9a5b771b7d1ca94ca53f45cf7706ccea433198da094b8"
 
 [[package]]
 name = "indexmap"

@@ -9,20 +9,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 use super::TICK_HZ;
 
-/// A device on the I2C bus, seen from the controller.
-pub trait I2cDevice: Send {
-    /// A START (or repeated START) addressed this device. Returns the ACK.
-    fn start(&mut self, read: bool) -> bool {
-        let _ = read;
-        true
-    }
-    /// A byte written by the master. Returns the ACK.
-    fn write(&mut self, byte: u8) -> bool;
-    /// A byte read by the master; `ack` is the master's acknowledge of it.
-    fn read(&mut self, ack: bool) -> u8;
-    /// STOP condition.
-    fn stop(&mut self) {}
-}
+/// A device on the I2C bus, seen from the controller: the trait of the `i2c-target` crate, which
+/// the device models of driver crates implement.
+pub use i2c_target::I2cTarget as I2cDevice;
 
 const CTR: u32 = 0x04;
 const SR: u32 = 0x08;
